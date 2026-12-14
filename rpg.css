@@ -522,6 +522,15 @@ td { color: #b2bbaa; }
 .battle-stage .judge-panel { border: 3px solid #f1eee5; background: #030403ed; }
 .battle-stage .judge-panel>p,.battle-stage .field-label { color: #eee; }
 .battle-stage .field-label input,.battle-stage .field-label select { border-color: #aaa; background: #111; }
+.score-current { display: block; margin: 12px 0 7px; color: #eee; font-size: 15px; font-weight: 700; }
+.score-current b { display: inline-grid; width: 38px; height: 38px; margin-left: 5px; place-items: center; border: 2px solid #f1eee5; border-radius: 8px; background: #111; color: #f4d276; font: 800 21px "Consolas", monospace; }
+.score-selector { display: grid; grid-template-columns: repeat(6, minmax(42px, 1fr)); gap: 7px; margin: 7px 0 14px; }
+.score-button { min-height: 48px; border: 2px solid #aaa; border-radius: 8px; background: #171a16; color: #fff; font: 800 18px "Consolas", monospace; cursor: pointer; touch-action: manipulation; }
+.score-button:hover { border-color: #f4d276; background: #303323; }
+.score-button:focus-visible { outline: 3px solid #f4d276; outline-offset: 2px; }
+.score-button.selected { border-color: #f4d276; background: #65501e; color: #fff2bd; box-shadow: inset 0 0 0 1px #f4d276; }
+.defender-prompt { margin: 12px 0 6px; color: #eee; }
+.defender-prompt b { color: #f4d276; }
 
 @media (max-width: 900px) {
   .battle-enemy-layout { grid-template-columns: minmax(0, 1.15fr) minmax(210px, .85fr); gap: 14px; }
@@ -566,6 +575,8 @@ td { color: #b2bbaa; }
   .battle-command-grid .action-choice>b { font-size: 15px; }
   .skill-charge-diamonds i { width: 18px; height: 17px; }
   .skill-charge-label { font-size: 9px; }
+  .score-selector { grid-template-columns: repeat(6, minmax(34px, 1fr)); gap: 5px; }
+  .score-button { min-height: 44px; font-size: 16px; }
   .defense-result-buttons,.trial-result-buttons { gap: 6px; }
 }
 .event-item-reward,.shop-purchase-notice { display: grid; gap: 5px; margin: 14px 0; padding: 12px 14px; border: 1px solid #9a8144; border-radius: 8px; background: #171d17; }

@@ -37,7 +37,7 @@ const EDGES = [[0,1],[0,2],[1,3],[1,4],[2,4],[2,5],[3,6],[4,6],[4,7],[5,7],[6,8]
 
 const DEFAULT_CONFIG = {
   partyMaxHp:100, weaknessMultiplier:2, supportMin:1.5, supportMax:2, actionLimit:2, gearEffectMultiplier:1,
-  heroSkillMultiplier:3, archerHitDamage:2, archerCritBonus:10, mageBuffTurns:2, sageHealMultiplier:1,
+  mageBuffTurns:2, sageHealMultiplier:1,
   trialReward:25, chestCoinMin:8, chestCoinMax:18, battleCoinMultiplier:1,
   shopPriceMultiplier:1, healAmount:20, eventCoinChance:0.35, eventHealChance:0.3, eventRiskChance:0.2,
   enemy: Object.fromEntries(BASE_ENEMIES.map(e=>[e.id,{hp:e.hp,atk:e.atk}]))
@@ -47,6 +47,7 @@ let screen = "title";
 let game = null;
 let debugOpen = false;
 let correctionOpen = false;
+let correctionScore = 0;
 
 function loadConfig() {
   try {
@@ -69,18 +70,36 @@ function playSound(type) {
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   if(!AudioContextClass)return;
   if(!audioContext)audioContext=new AudioContextClass();
-  const oscillator=audioContext.createOscillator(),gain=audioContext.createGain(),now=audioContext.currentTime;
-  const hit=type==="hit";
-  oscillator.type=hit?"triangle":"sine";
-  oscillator.frequency.setValueAtTime(hit?190:660,now);
-  if(hit)oscillator.frequency.exponentialRampToValueAtTime(105,now+0.12);
-  gain.gain.setValueAtTime(0.0001,now);
-  gain.gain.exponentialRampToValueAtTime(hit?0.18:0.06,now+0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001,now+(hit?0.14:0.08));
-  oscillator.connect(gain);gain.connect(audioContext.destination);
-  oscillator.start(now);oscillator.stop(now+(hit?0.15:0.09));
+  if(audioContext.state==="suspended")audioContext.resume();
+  const now=audioContext.currentTime;
+  const notes=type==="slash"||type==="hit"?[[780,150,0.12,"sawtooth"],[310,90,0.17,"triangle"]]
+    :type==="block"?[[1100,520,0.18,"square"],[680,360,0.22,"triangle"]]
+      :type==="victory"?[[523,784,0.36,"triangle"],[659,988,0.45,"sine"]]
+        :[[660,620,0.08,"sine"]];
+  notes.forEach(([start,end,duration,wave],index)=>{
+    const oscillator=audioContext.createOscillator(),gain=audioContext.createGain(),offset=type==="victory"?index*.12:0;
+    oscillator.type=wave;
+    oscillator.frequency.setValueAtTime(start,now+offset);
+    oscillator.frequency.exponentialRampToValueAtTime(end,now+offset+duration);
+    gain.gain.setValueAtTime(0.0001,now+offset);
+    gain.gain.exponentialRampToValueAtTime(type==="select"?.05:.12,now+offset+.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001,now+offset+duration);
+    oscillator.connect(gain);gain.connect(audioContext.destination);
+    oscillator.start(now+offset);oscillator.stop(now+offset+duration+.01);
+  });
 }
 function skillChargeRequired() { return game.party.some(p=>p.weapon==="W26")?2:3; }
+function showBattleMessage(b,message,onComplete,delay=3000) {
+  if(b.messageTimer)clearTimeout(b.messageTimer);
+  b.phase="message";b.message=message;render();
+  b.messageTimer=setTimeout(()=>{
+    if(game?.battle!==b)return;
+    b.messageTimer=null;onComplete();
+  },delay);
+}
+function actionHint(b) {
+  return `${b.enemy.name}は${b.challenge?.tool||"攻撃"}を準備している…`;
+}
 function enemyFor(id) { const base=BASE_ENEMIES.find(e=>e.id===id); return {...clone(base), ...config.enemy[id], currentHp:config.enemy[id].hp}; }
 function nodeKey(area,id) { return `a${area}-N${String(id).padStart(2,"0")}`; }
 
@@ -111,8 +130,10 @@ app.addEventListener("click", event => {
   else if(action==="buy-item") buyItem(Number(button.dataset.index));
   else if(action==="leave-shop") leaveShop();
   else if(action==="start-battle") startBattle(button.dataset.enemy,button.dataset.boss==="true");
-  else if(action==="select-player"&&game.battle?.phase==="player"&&game.party[Number(button.dataset.player)].actions<config.actionLimit) {game.battle.actor=Number(button.dataset.player);game.battle.action=null;game.battle.message=`${game.party[game.battle.actor].role}の行動を選択してください。`;render();}
+  else if(action==="select-player"&&game.battle?.phase==="player"&&game.party[Number(button.dataset.player)].actions<config.actionLimit) {game.battle.actor=Number(button.dataset.player);game.battle.action=null;render();}
+  else if(action==="select-player"&&game.battle?.phase==="defense"&&game.battle.defenderCandidates.includes(Number(button.dataset.player))) {game.battle.defender=Number(button.dataset.player);render();}
   else if(action==="select-action") chooseAction(button.dataset.kind,game.battle.actor);
+  else if(action==="select-score") {game.battle.judgmentScore=Number(button.dataset.score);render();}
   else if(action==="submit-judgment") submitJudgment();
   else if(action==="submit-defense") submitDefense(button.dataset.defenseSuccess==="true");
   else if(action==="cancel-action") {game.battle.action=null;game.battle.phase="player";render();}
@@ -122,7 +143,8 @@ app.addEventListener("click", event => {
   else if(action==="finish-trial") finishTrial(button.dataset.trialSuccess==="true");
   else if(action==="download-json") downloadResults("json");
   else if(action==="download-csv") downloadResults("csv");
-  else if(action==="open-correction") {correctionOpen=!correctionOpen;render();}
+  else if(action==="open-correction") {correctionOpen=!correctionOpen;correctionScore=game.lastJudgment?.score??0;render();}
+  else if(action==="select-correction-score") {correctionScore=Number(button.dataset.score);render();}
   else if(action==="apply-correction") applyCorrection();
   else if(action==="save-settings") saveSettingsFromForm();
   else if(action==="download-log") downloadResults("json");
@@ -233,12 +255,29 @@ function finishTrial(passed) {
   screen="event";render();
 }
 
+function prepareDefenseChallenge(b) {
+  const tools=Object.keys(TECHNIQUES),tool=b.forcedTool||tools[Math.floor(Math.random()*tools.length)];
+  const maxLevel=Math.min(7,b.enemy.high+b.defenseBonus);
+  const level=Math.floor(b.enemy.low+Math.random()*(maxLevel-b.enemy.low+1));
+  const list=TECHNIQUES[tool][clamp(level,1,7)-1],technique=list[Math.floor(Math.random()*list.length)];
+  b.challenge={tool,level,technique:technique.name,condition:technique.condition};
+  b.forcedTool=null;
+}
+function enterPlayerPhase(b) {
+  if(game.party.every(p=>p.actions>=config.actionLimit))game.party.forEach(p=>p.actions=0);
+  b.actor=game.party.findIndex(p=>p.actions<config.actionLimit);
+  if(b.actor<0){game.party.forEach(p=>p.actions=0);b.actor=0;}
+  b.phase="player";b.action=null;b.message=actionHint(b);render();
+}
 function startBattle(enemyId,isBoss) {
   const enemy=enemyFor(enemyId);
   game.battleCount++;
-  game.battle={enemy,isBoss,startedAt:Date.now(),phase:"player",turn:1,actor:0,action:null,target:1,defender:1,defenderCandidates:[],challenge:null,message:`${enemy.name}が現れた！`,enemyShake:false,logs:[`${enemy.name}が現れた！`],stats:{turns:0,damage:0,taken:0,attacks:0,attackSuccess:0,defenses:0,defenseSuccess:0,supports:0,skills:0,skillRecoveries:0,enemySkills:0},enemyAttackBonus:0,enemyAttackFixed:0,partyAttackDebuff:0,weaknessDisabled:0,defenseBonus:0,damageReduction:0,noSupport:false,silenced:false,forcedTool:null,usedCharmGuard:false,firstSuccessfulAttack:false,turnActor:null,enemySkillName:null,preActionTime:performance.now()};
-  game.party.forEach(p=>{p.actions=0;p.openedSkill=false;p.bonusAttack=0;p.firstWeaponAttack=false;p.retryUsed=false;p.counterReady=false;});
+  const b={enemy,isBoss,startedAt:Date.now(),phase:"message",turn:1,actor:0,action:null,target:1,defender:1,defenderCandidates:[],challenge:null,message:`${enemy.name}が現れた！`,enemyShake:false,logs:[`${enemy.name}が現れた！`],stats:{turns:0,damage:0,taken:0,attacks:0,attackSuccess:0,defenses:0,defenseSuccess:0,supports:0,skills:0,skillRecoveries:0,enemySkills:0},enemyAttackBonus:0,enemyAttackFixed:0,partyAttackDebuff:0,weaknessDisabled:0,defenseBonus:0,damageReduction:0,noSupport:false,silenced:false,forcedTool:null,usedCharmGuard:false,firstSuccessfulAttack:false,turnActor:null,enemySkillName:null,enemySkillCountdown:2,pendingSkill:enemy.skills[Math.floor(Math.random()*enemy.skills.length)],preActionTime:performance.now(),judgmentScore:8};
+  game.battle=b;
+  game.party.forEach(p=>{p.openedSkill=false;p.firstWeaponAttack=false;p.retryUsed=false;p.counterReady=false;});
+  prepareDefenseChallenge(b);
   screen="battle";render();
+  showBattleMessage(b,b.message,()=>enterPlayerPhase(b));
 }
 function chooseAction(kind,playerIndex) {
   const b=game.battle,p=game.party[playerIndex];
@@ -247,12 +286,13 @@ function chooseAction(kind,playerIndex) {
   if(kind==="support"&&b.noSupport)return;
   b.actor=playerIndex;b.action=kind;b.phase="judge";b.target=game.party.findIndex(x=>x.id!==playerIndex&&x.actions<config.actionLimit);
   if(b.target<0)b.target=playerIndex;
-  b.message=`${p.role}は${kind==="attack"?"攻撃":kind==="support"?"支援":"スキル"}を選択した。結果を入力してください。`;
+  b.judgmentScore=8;
+  b.message=`${p.name}の${kind==="attack"?"攻撃":kind==="support"?"支援":"スキル"}！`;
   render();
 }
 function submitJudgment() {
   const b=game.battle;if(!b||b.phase!=="judge")return;
-  const score=clamp(Number(document.getElementById("judge-score").value)||0,0,10);
+  const score=clamp(Number(b.judgmentScore)||0,0,10);
   const player=game.party[b.actor];
   if(score===0&&player.weapon==="W24"&&!player.retryUsed&&confirm("不屈の剣を使い、攻撃をもう一度やり直しますか？")){
     player.retryUsed=true;render();return;
@@ -266,25 +306,26 @@ function submitJudgment() {
 function resolveJudgedAction(score) {
   const b=game.battle,p=game.party[b.actor],action=b.action;
   const wait=Math.max(0,performance.now()-p.lastActionAt);p.waitTotal+=wait;p.lastActionAt=performance.now();
-  b.turnActor=b.actor;p.actions++;b.phase="player";b.action=null;
+  b.turnActor=b.actor;p.actions++;b.action=null;
   b.logs.unshift(`${p.role}の${action==="attack"?"攻撃":action==="support"?"支援":"スキル"}！`);
   if(action==="attack"){
     p.attackCount++;b.stats.attacks++;p.scoreSum+=score;
     if(score>0){
       p.attackSuccess++;b.stats.attackSuccess++;
       if(!game.skillReady)game.teamAttackStreak=Math.min(skillChargeRequired(),game.teamAttackStreak+1);
-      const damage=calculateAttack(p,score,"normal");b.partyAttackDebuff=0;b.enemyShake=true;playSound("hit");
-      dealDamage(damage,p);p.damage+=damage;b.stats.damage+=damage;
-      if(game.charms.includes("C20")&&!b.firstSuccessfulAttack){dealDamage(5,p);p.damage+=5;b.stats.damage+=5;}
+      const damage=calculateAttack(p,score,"normal"),enemyHpBefore=b.enemy.currentHp;b.partyAttackDebuff=0;b.enemyShake=true;
+      const appliedDamage=dealDamage(damage,p);p.damage+=appliedDamage;b.stats.damage+=appliedDamage;
+      if(game.charms.includes("C20")&&!b.firstSuccessfulAttack){const bonusDamage=dealDamage(5,p);p.damage+=bonusDamage;b.stats.damage+=bonusDamage;}
+      const totalDamage=enemyHpBefore-b.enemy.currentHp;
       b.firstSuccessfulAttack=true;p.firstWeaponAttack=true;
       if(p.weapon==="W20")healParty(3);if(p.weapon==="W30")healParty(5);
       if(!game.skillReady&&game.teamAttackStreak>=skillChargeRequired()){game.skillReady=true;b.stats.skillRecoveries++;b.logs.unshift("チームのスキルが使用可能になった！");}
       b.logs.unshift(`${damage}ダメージ与えた！${damage===0?"（ダメージを与えられなかった）":""}`);
-      b.message=`${p.role}の攻撃が成功！${damage}ダメージ。${game.skillReady?"スキルが使用可能です。":""}`;
+      b.message=`${p.role}の攻撃が成功！${p.name}に${totalDamage}ダメージ`;
     }else{
       const chargePreserved=game.skillReady;
       if(!chargePreserved)game.teamAttackStreak=0;
-      b.logs.unshift("ダメージを与えられなかった！");b.message=chargePreserved?`${p.role}の攻撃は失敗した。使用可能なスキルのチャージは維持されている。`:`${p.role}の攻撃は失敗した。連続成功数はリセットされた。`;
+      b.logs.unshift("ダメージを与えられなかった！");b.message=`${p.role}の攻撃は失敗した。`;
     }
   }else if(action==="support"){
     p.supportCount++;b.stats.supports++;
@@ -298,12 +339,12 @@ function resolveJudgedAction(score) {
       const charmBonus=game.charms.includes("C17")?3:game.charms.includes("C07")?1:0;
       receiver.supportFlat+=charmBonus;
       b.logs.unshift(`${receiver.role}の次の通常攻撃を強化！（×${ratio.toFixed(2)}）`);
-      b.message=`${p.role}の支援が成功！${receiver.role}の次の通常攻撃を強化した。`;
+      b.message=`${p.role}の支援が成功！${receiver.name}の次の攻撃が強化された。`;
     }else {b.logs.unshift("支援は届かなかった。");b.message=`${p.role}の支援は失敗した。`;}
   }else{
     p.skillCount++;b.stats.skills++;game.skillReady=false;game.teamAttackStreak=0;
     if(p.role==="勇者"||p.role==="弓使い"){
-      if(score>0){const damage=calculateAttack(p,score,p.role==="勇者"?"hero":"archer");b.partyAttackDebuff=0;b.enemyShake=true;playSound("hit");dealDamage(damage,p);p.damage+=damage;b.stats.damage+=damage;b.logs.unshift(`${damage}ダメージ与えた！`);b.message=`${p.role}のスキルが成功！敵に${damage}ダメージ。`;}
+      if(score>0){const before=b.enemy.currentHp,damage=calculatePlayerSkillDamage(p,score);b.partyAttackDebuff=0;b.enemyShake=true;dealDamage(damage,p);const totalDamage=before-b.enemy.currentHp;p.damage+=totalDamage;b.stats.damage+=totalDamage;b.logs.unshift(`${totalDamage}ダメージ与えた！`);b.message=`${p.role}のスキルが成功！${p.name}に${totalDamage}ダメージ`;}
       else {b.logs.unshift("力は届かなかった。");b.message=`${p.role}のスキルは失敗した。`;}
     }else if(p.role==="魔法使い"){
       const weaponBoost=p.weapon==="W08"?.3:p.weapon==="W29"?1:0;
@@ -321,7 +362,7 @@ function resolveJudgedAction(score) {
   if(b.noSupport)b.noSupport=false;
   if(b.enemy.currentHp<=0){winBattle();return;}
   if(game.hp<=0){endGame(false);return;}
-  openDefense();
+  showBattleMessage(b,b.message,()=>openDefense());
 }
 
 function attackBonuses(player,mode) {
@@ -334,27 +375,20 @@ function attackBonuses(player,mode) {
   if(!normal&&attackSkill){if(weapon==="W17")multiplier+=.5;if(weapon==="W27")multiplier+=1;}
   if(weapon==="W08"&&player.role==="魔法使い")fixed*=1.3;if(weapon==="W29"&&player.role==="魔法使い")fixed*=2;
   if(normal){if(charms.includes("C01"))fixed+=1;if(charms.includes("C21"))fixed+=3;if(charms.includes("C08")&&player._lastScore<=3)fixed+=1;if(charms.includes("C18")&&player._lastScore<=4)fixed+=3;if(charms.includes("C28")&&game.hp<=game.maxHp*.3)multiplier+=.3;}
-  if(mode==="archer")crit+=config.archerCritBonus;
-  if(game.battle.magicBuff?.turns>0)fixed+=game.battle.magicBuff.value;
+  if(mode==="archer")crit+=10;
+  const magicBuffFixed=game.battle.magicBuff?.turns>0?game.battle.magicBuff.value:0;
   const weak=game.battle.enemy.weakness===player.role&&!game.battle.weaknessDisabled;
   let weakness=weak?config.weaknessMultiplier:1;
   if(weak&&weapon==="W25")weakness=3;
   if(game.battle.enemy.weakness===player.role&&game.battle.enemy.id==="gargoyle"){} 
   support=normal?player.bonusAttack:0;
-  return{multiplier:multiplier*config.gearEffectMultiplier,fixed:fixed*config.gearEffectMultiplier,crit,weakness,support};
+  return{multiplier:multiplier*config.gearEffectMultiplier,fixed:fixed*config.gearEffectMultiplier+magicBuffFixed,crit,weakness,support};
 }
 function calculateAttack(player,score,mode) {
   if(score<=0)return 0;
   player._lastScore=score;
   const b=game.battle,bonuses=attackBonuses(player,mode),debuff=b.partyAttackDebuff||0;
   const effectiveScore=mode==="normal"&&player.weapon==="W23"&&score<6?6:score;
-  if(mode==="hero")return Math.floor(score*config.heroSkillMultiplier*(1+bonuses.multiplier+debuff)*bonuses.weakness+bonuses.fixed);
-  if(mode==="archer"){
-    let crits=0;for(let i=0;i<score;i++)if(Math.random()<bonuses.crit/100)crits++;
-    const charmCrits=crits;
-    const amount=config.archerHitDamage*(score+4*charmCrits)*(1+bonuses.multiplier+debuff)*bonuses.weakness+bonuses.fixed;
-    return Math.floor(amount);
-  }
   let critMultiplier=Math.random()<bonuses.crit/100?2:1;
   if(player.bonusAttack){player.bonusAttack=0;}
   const supportFixed=(player.supportFlat||0)*config.gearEffectMultiplier;
@@ -362,12 +396,24 @@ function calculateAttack(player,score,mode) {
   player.supportDamage+=supportFixed;player.supportFlat=0;
   return result;
 }
+function calculatePlayerSkillDamage(player,score) {
+  if(score<=0)return 0;
+  const b=game.battle,mode=player.role==="弓使い"?"archer":"hero",bonuses=attackBonuses(player,mode);
+  const modifier=bonuses.multiplier+(b.partyAttackDebuff||0);
+  if(player.role==="勇者")return Math.floor(score*3*(1+modifier)*bonuses.weakness+bonuses.fixed);
+  let criticalHits=0;
+  for(let attack=0;attack<score;attack++)if(Math.random()<bonuses.crit/100)criticalHits++;
+  return Math.floor(2*(score+4*criticalHits)*(1+modifier)*bonuses.weakness+bonuses.fixed);
+}
 function dealDamage(amount,player) {
   const b=game.battle,guard=b.enemy.id==="gargoyle"&&b.enemyHardened?0.5:0;
   const final=Math.max(0,Math.floor(amount*(1-guard)));
+  const before=b.enemy.currentHp;
   b.enemy.currentHp=Math.max(0,b.enemy.currentHp-final);
   if(b.enemyHardened)b.enemyHardened=false;
-  if(player)b.logs.unshift(`${final} ダメージ`);
+  const applied=Math.min(before,final);
+  if(player){b.logs.unshift(`${applied} ダメージ`);if(applied>0)playSound("slash");}
+  return applied;
 }
 function healParty(amount){game.hp=Math.min(game.maxHp,game.hp+Math.max(0,amount));}
 function openDefense() {
@@ -376,25 +422,19 @@ function openDefense() {
   if(!pool.length){game.party.forEach(p=>p.actions=0);pool.push(...game.party);}
   b.defenderCandidates=pool.map(p=>p.id);
   b.defender=b.defenderCandidates[0];
-  const tools=Object.keys(TECHNIQUES),tool=b.forcedTool||tools[Math.floor(Math.random()*tools.length)];
-  const level=Math.floor(b.enemy.low+Math.random()*(Math.min(7,b.enemy.high+b.defenseBonus)-b.enemy.low+1));
-  const list=TECHNIQUES[tool][clamp(level,1,7)-1],technique=list[Math.floor(Math.random()*list.length)];
-  b.challenge={tool,level,technique:technique.name,condition:technique.condition};b.phase="defense";b.stats.turns++;
-  b.message=`${b.message} ${b.enemy.name}は${tool}の攻撃を準備している。防御する仲間を選んでください。`;
+  b.phase="defense";b.stats.turns++;
+  b.message=`${game.party[b.turnActor].name}の攻撃！`;
   render();
 }
 function submitDefense(success) {
   const b=game.battle;if(!b||b.phase!=="defense")return;
-  const selected=Number(document.getElementById("defender-select")?.value);
-  if(b.defenderCandidates.includes(selected))b.defender=selected;
   const defender=game.party[b.defender];
   if(!success&&defender.weapon==="W24"&&!defender.retryUsed&&confirm("不屈の剣を使い、防御をもう一度やり直しますか？")){
     defender.retryUsed=true;render();return;
   }
-  if(b.turn%3===0){const skill=b.pendingSkill||b.enemy.skills[Math.floor(Math.random()*b.enemy.skills.length)];b.enemySkillName=skill.name;applyEnemySkill(skill);b.pendingSkill=null;}
   defender.actions++;defender.defenseCount++;b.stats.defenses++;
   let defenseResultMessage;
-  if(success){defender.defenseSuccess++;b.stats.defenseSuccess++;b.logs.unshift("攻撃を防いだ！");defenseResultMessage=`${defender.role}が攻撃を防いだ！`;if(defender.weapon==="W15")defender.counterReady=true;}
+  if(success){defender.defenseSuccess++;b.stats.defenseSuccess++;b.logs.unshift("攻撃を防いだ！");defenseResultMessage=`${defender.role}が攻撃を防いだ！`;playSound("block");if(defender.weapon==="W15")defender.counterReady=true;}
   else{
     let B=b.enemyAttackBonus,G=b.enemyAttackFixed,M=b.damageReduction,F=0;
     if(defender.weapon==="W04")F+=2;if(defender.weapon==="W14")F+=5;
@@ -404,10 +444,9 @@ function submitDefense(success) {
     if(game.charms.includes("C29")&&!b.usedCharmGuard){b.usedCharmGuard=true;damage=0;}
     const before=game.hp;game.hp=Math.max(0,game.hp-damage);b.stats.taken+=before-game.hp;
     if(before>game.hp)playSound("hit");
-    b.logs.unshift(`${before-game.hp} のダメージ！`);defenseResultMessage=`${defender.role}は防御に失敗し、${before-game.hp}ダメージを受けた。`;
+    b.logs.unshift(`${before-game.hp} のダメージ！`);defenseResultMessage=`${defender.name}は${before-game.hp}ダメージを受けた…`;
   }
-  if(b.enemySkillName==="steal"){addCoins(-10);b.logs.unshift("ミミックに10コインを奪われた！");}
-  b.enemyAttackBonus=0;b.enemyAttackFixed=0;b.damageReduction=0;b.forcedTool=null;b.defenseBonus=0;b.enemySkillName=null;
+  b.enemyAttackBonus=0;b.enemyAttackFixed=0;b.damageReduction=0;b.defenseBonus=0;
   if(b.magicBuff?.turns>0){b.magicBuff.turns--;if(!b.magicBuff.turns)b.magicBuff=null;}
   if(b.weaknessDisabled>0)b.weaknessDisabled--;
   if(game.hp<=0){
@@ -415,12 +454,26 @@ function submitDefense(success) {
     else {endGame(false);return;}
   }
   if(game.party.every(p=>p.actions>=config.actionLimit))game.party.forEach(p=>p.actions=0);
-  b.turn++;b.phase="player";b.actor=game.party.findIndex(p=>p.actions<config.actionLimit);if(b.actor<0){game.party.forEach(p=>p.actions=0);b.actor=0;}
-  if(b.turn%3===0)b.pendingSkill=b.enemy.skills[Math.floor(Math.random()*b.enemy.skills.length)];
+  b.turn++;
+  b.actor=game.party.findIndex(p=>p.actions<config.actionLimit);
+  if(b.actor<0){game.party.forEach(p=>p.actions=0);b.actor=0;}
   b.preActionTime=performance.now();
   if(b.enemy.currentHp<=0){winBattle();return;}
-  b.message=`${defenseResultMessage} ${game.party[b.actor].role}の行動を選択してください。`;
-  render();
+  b.enemySkillCountdown--;
+  if(b.enemySkillCountdown===0) {
+    const skill=b.pendingSkill||b.enemy.skills[Math.floor(Math.random()*b.enemy.skills.length)],nextActor=game.party[b.actor];
+    b.enemySkillName=skill.id;applyEnemySkill(skill);
+    if(skill.id==="steal")addCoins(-10);
+    b.enemySkillName=null;
+    const skillMessage=`${nextActor.name}のスキル「${skill.name}」！${skill.text}`;
+    showBattleMessage(b,defenseResultMessage,()=>showBattleMessage(b,skillMessage,()=>{
+      b.enemySkillCountdown=2;b.pendingSkill=b.enemy.skills[Math.floor(Math.random()*b.enemy.skills.length)];
+      prepareDefenseChallenge(b);enterPlayerPhase(b);
+    }));
+    return;
+  }
+  prepareDefenseChallenge(b);
+  showBattleMessage(b,defenseResultMessage,()=>enterPlayerPhase(b));
 }
 function applyEnemySkill(skill) {
   const b=game.battle;if(!skill)return;
@@ -434,10 +487,12 @@ function applyEnemySkill(skill) {
   if(skill.id==="silence")b.noSupport=true;
   if(skill.id==="noWeakness")b.weaknessDisabled=2;
   if(skill.id==="charge")b.enemyAttackBonus+=.25;
-  if(skill.id==="tool"){const tools=Object.keys(TECHNIQUES);b.forcedTool=tools[Math.floor(Math.random()*tools.length)];}
+  if(skill.id==="tool")b.forcedTool=Object.keys(TECHNIQUES)[Math.floor(Math.random()*Object.keys(TECHNIQUES).length)];
 }
 function winBattle() {
   const b=game.battle,enemy=b.enemy,elapsed=Date.now()-b.startedAt;
+  if(b.messageTimer)clearTimeout(b.messageTimer);
+  playSound("victory");
   game.battleTime+=elapsed;
   const coin=Math.floor((enemy.coin+game.charms.reduce((n,id)=>n+(id==="C05"?2:id==="C15"?5:0),0))*config.battleCoinMultiplier*(game.charms.includes("C25")?1.5:1));
   addCoins(coin);
@@ -484,31 +539,29 @@ function toggleCharm(id) {
   render();
 }
 
+function scoreButtons(score,action) {
+  return `<div class="score-selector" role="group" aria-label="評価点 0〜10">${Array.from({length:11},(_,value)=>`<button type="button" class="score-button ${value===score?"selected":""}" data-action="${action}" data-score="${value}" aria-pressed="${value===score}">${value}</button>`).join("")}</div>`;
+}
 function renderBattle() {
   const b=game.battle,e=b.enemy,actor=game.party[b.actor],chargedDiamonds=game.skillReady?3:Math.min(3,game.teamAttackStreak);
   const enemyShake=b.enemyShake;b.enemyShake=false;
   const actionRows=game.party.map((p,i)=>{
-    const selectable=b.phase==="player"&&p.actions<config.actionLimit;
-    return `<button class="battle-player-card ${i===b.actor?"selected":""} ${i===b.defender&&b.phase==="defense"?"defending":""} ${p.actions>=config.actionLimit?"spent":""}" data-action="select-player" data-player="${i}" aria-label="${esc(p.role)} ${esc(p.name)}" ${selectable?"":"disabled"}><span class="battle-player-role">${esc(p.role)}</span><span class="action-pips" aria-label="行動回数">${Array.from({length:config.actionLimit},(_,actionIndex)=>`<i class="${actionIndex>=p.actions?"ready":"used"}"></i>`).join("")}</span><span class="battle-player-name">${esc(p.name)}</span><span class="battle-player-icons"><span class="battle-state-icon attack-icon" title="攻撃">⚔</span><span class="battle-state-icon defense-icon" title="防御">⬟</span>${p.bonusAttack?`<span class="battle-effect-icon" title="支援強化">↑</span>`:""}${b.magicBuff?`<span class="battle-effect-icon" title="魔法強化">✧</span>`:""}${b.partyAttackDebuff?`<span class="battle-effect-icon debuff" title="攻撃力低下">↓</span>`:""}</span></button>`;
+    const selectable=(b.phase==="player"&&p.actions<config.actionLimit)||(b.phase==="defense"&&b.defenderCandidates.includes(i));
+    return `<button class="battle-player-card ${i===b.actor?"selected":""} ${i===b.defender&&b.phase==="defense"?"defending":""} ${p.actions>=config.actionLimit?"spent":""}" data-action="select-player" data-player="${i}" aria-label="${esc(p.role)} ${esc(p.name)}" ${selectable?"":"disabled"}><span class="battle-player-role">${esc(p.role)}</span><span class="action-pips" aria-label="行動回数">${Array.from({length:config.actionLimit},(_,actionIndex)=>`<i class="${actionIndex>=p.actions?"ready":"used"}"></i>`).join("")}</span><span class="battle-player-name">${esc(p.name)}</span><span class="battle-player-icons"><span class="battle-state-icon attack-icon" title="攻撃">⚔</span><span class="battle-state-icon defense-icon" title="防御">⬟</span>${game.skillReady&&!b.silenced?`<span class="battle-state-icon skill-icon" title="スキル使用可能">✦</span>`:""}</span></button>`;
   }).join("");
-  const pending=b.pendingSkill;
-  const intent=game.area===0
-    ?b.turn%3===0?`<span class="intent-alert">予告：${pending?.name||"スキル"}「${pending?.text||"敵固有スキル"}」</span>`:`<span class="intent-text">${e.skills[Math.floor((b.turn-1)/3)%e.skills.length].name}まであと${3-(b.turn%3)}ターン</span>`
-    :game.area===1
-      ?b.turn%3===0?`<span class="intent-alert">次の反撃で固有スキル発動</span>`:`<span class="intent-text">固有スキルまであと${3-(b.turn%3)}ターン</span>`
-      :b.turn%3===0?`<span class="intent-alert">敵の動きに変化がある…</span>`:`<span class="intent-text">不穏な気配が近づいている…</span>`;
+  const skillStatus=b.enemySkillCountdown===0?"不穏な気配がする…":`残り${b.enemySkillCountdown}`;
   const battleMessage=b.message||`${e.name}が現れた！`;
-  const actionPicker=b.phase==="player"?`<div class="battle-command-grid"><button class="action-choice" data-action="select-action" data-kind="attack"><span>⚔</span><b>攻撃</b></button><button class="action-choice" data-action="select-action" data-kind="support" ${b.noSupport?"disabled":""}><span>⬟</span><b>支援</b></button><button class="action-choice skill-choice" data-action="select-action" data-kind="skill" ${!game.skillReady||b.silenced?"disabled":""}><span>✦</span><b>スキル</b><span class="skill-charge-diamonds" aria-label="攻撃連続成功 ${game.teamAttackStreak}/${skillChargeRequired()}"><i class="${chargedDiamonds>0?"charged":"empty"}"></i><i class="${chargedDiamonds>1?"charged":"empty"}"></i><i class="${chargedDiamonds>2?"charged":"empty"}"></i></span><small class="skill-charge-label">${game.skillReady?"使用可能":`${game.teamAttackStreak}/${skillChargeRequired()} 成功`}</small></button></div>`:"";
-  const judgePanel=b.phase==="judge"?`<div class="judge-panel"><div class="judge-head"><div><span class="eyebrow">JUDGE INPUT</span><h3>${actor.role}の${b.action==="attack"?"攻撃":b.action==="support"?"支援":"スキル"}結果</h3></div><button class="text-button" data-action="cancel-action">戻る</button></div><p>現実世界で技に挑戦した後、審査員が評価点を入力してください。0は失敗、1〜10は成功。</p>${b.action==="support"?`<label class="field-label">支援対象<select id="support-target">${game.party.map((p,i)=>`<option value="${i}" ${i===b.target?"selected":""} ${i===b.actor?"disabled":""}>${p.role} · ${p.name}</option>`).join("")}</select></label>`:""}<label class="field-label">評価点 <input id="judge-score" type="number" min="0" max="10" value="8" inputmode="numeric"></label><button class="primary-button compact" data-action="submit-judgment">結果を確定 <span>→</span></button></div>`:"";
-  const defensePanel=b.phase==="defense"?`<div class="judge-panel defense-panel"><div class="judge-head"><div><span class="eyebrow">DEFENSE · TURN ${b.turn}</span><h3>敵の攻撃を防御</h3></div><span class="danger-tag">ATK ${e.atk}</span></div><div class="challenge-card"><span class="challenge-tool">${b.challenge.tool}</span><b>${b.challenge.technique}</b><small>難易度 Lv.${b.challenge.level} · ${b.challenge.condition}</small></div><label class="field-label">防御する仲間<select id="defender-select" data-defender>${b.defenderCandidates.map(i=>`<option value="${i}" ${i===b.defender?"selected":""}>${esc(game.party[i].role)} · ${esc(game.party[i].name)}</option>`).join("")}</select></label><div class="defense-result-buttons"><button class="primary-button compact" data-action="submit-defense" data-defense-success="true">○ 防御成功</button><button class="outline-button" data-action="submit-defense" data-defense-success="false">× 防御失敗</button></div></div>`:"";
-  app.innerHTML=`<main class="app-shell battle-shell">${topBar("戦闘",`AREA ${game.area+1} · ${b.isBoss?"BOSS BATTLE":"ENCOUNTER"}`)}<section class="battle-stage" style="--battle-bg:url('${ASSET+AREAS[game.area].image}')"><div class="battle-stage-inner"><section class="battle-intent-panel"><span class="battle-round-label">ROUND ${String(b.turn).padStart(2,"0")} · ${b.isBoss?"BOSS BATTLE":"ENCOUNTER"}</span><h1>${esc(battleMessage)}</h1></section><section class="battle-field"><div class="battle-enemy-layout"><div class="battle-enemy-display"><div class="enemy-hp battle-enemy-hp"><div><span>敵 HP</span><b>${e.currentHp} / ${config.enemy[e.id].hp}</b></div><i><em style="width:${clamp(e.currentHp/config.enemy[e.id].hp*100,0,100)}%"></em></i></div><img class="enemy-portrait ${enemyShake?"enemy-shake":""}" src="${ASSET+e.image}" alt="${esc(e.name)}"></div><div class="enemy-copy battle-enemy-status"><div class="enemy-rank">${b.isBoss?"BOSS":"LEVEL "+(e.level||"—")}</div><h2>${esc(e.name)}</h2><div class="enemy-facts"><span>ATK: <b>${e.atk}</b></span><span>弱点: <b>${esc(e.weakness)}</b></span><span>スキル: <b>${intent}</b></span><span>防御技: Lv.${e.low}–${e.high}</span></div><div class="skill-forecast"><span>敵スキル</span><small>${esc(e.skills[0].name)} / ${esc(e.skills[1].name)}（3ターンごと）</small></div></div></div><div class="party-hp battle-party-hp"><span>味方 HP</span><b>${game.hp} <small>/ ${game.maxHp}</small></b><i><em style="width:${clamp(game.hp/game.maxHp*100,0,100)}%"></em></i></div></section><section class="battle-party-grid" aria-label="味方パーティー">${actionRows}</section><p class="action-limit-note battle-action-limit">各キャラクター ${config.actionLimit} 回行動後、全員の行動回数をリセット</p>${actionPicker}${judgePanel}${defensePanel}<div class="battle-tools"><button class="outline-button" data-action="open-correction" ${game.lastJudgment?"":"disabled"}>直前の審査結果を訂正</button></div></div></section>${correctionOpen?correctionPanel():""}${debugOpen?debugPanel():""}</main>`;
+  const actionPicker=b.phase==="player"?`<div class="battle-command-grid"><button class="action-choice" data-action="select-action" data-kind="attack"><b>攻撃</b></button><button class="action-choice" data-action="select-action" data-kind="support" ${b.noSupport?"disabled":""}><b>支援</b></button><button class="action-choice skill-choice" data-action="select-action" data-kind="skill" ${!game.skillReady||b.silenced?"disabled":""}><b>スキル</b><span class="skill-charge-diamonds" aria-label="攻撃連続成功 ${game.teamAttackStreak}/${skillChargeRequired()}"><i class="${chargedDiamonds>0?"charged":"empty"}"></i><i class="${chargedDiamonds>1?"charged":"empty"}"></i><i class="${chargedDiamonds>2?"charged":"empty"}"></i></span><small class="skill-charge-label">${game.skillReady?"使用可能":`${game.teamAttackStreak}/${skillChargeRequired()} 成功`}</small></button></div>`:"";
+  const judgePanel=b.phase==="judge"?`<div class="judge-panel"><div class="judge-head"><div><span class="eyebrow">JUDGE INPUT</span><h3>${actor.role}の${b.action==="attack"?"攻撃":b.action==="support"?"支援":"スキル"}結果</h3></div><button class="text-button" data-action="cancel-action">戻る</button></div>${b.action==="support"?`<label class="field-label">支援対象<select id="support-target">${game.party.map((p,i)=>`<option value="${i}" ${i===b.target?"selected":""} ${i===b.actor?"disabled":""}>${p.role} · ${p.name}</option>`).join("")}</select></label>`:""}<span class="score-current">評価点 <b>${b.judgmentScore}</b></span>${scoreButtons(b.judgmentScore,"select-score")}<button class="primary-button compact" data-action="submit-judgment">結果を確定 <span>→</span></button></div>`:"";
+  const defensePanel=b.phase==="defense"?`<div class="judge-panel defense-panel"><div class="judge-head"><div><span class="eyebrow">DEFENSE · TURN ${b.turn}</span><h3>敵の攻撃を防御</h3></div><span class="danger-tag">ATK ${e.atk}</span></div><div class="challenge-card"><span class="challenge-tool">${esc(b.challenge.tool)}</span><b>${esc(b.challenge.technique)}</b><small>${esc(b.challenge.condition)}</small></div><p class="defender-prompt">防御担当：<b>${esc(game.party[b.defender].role)} · ${esc(game.party[b.defender].name)}</b></p><div class="defense-result-buttons"><button class="primary-button compact" data-action="submit-defense" data-defense-success="true">○ 防御成功</button><button class="outline-button" data-action="submit-defense" data-defense-success="false">× 防御失敗</button></div></div>`:"";
+  app.innerHTML=`<main class="app-shell battle-shell">${topBar("戦闘",`AREA ${game.area+1} · ${b.isBoss?"BOSS BATTLE":"ENCOUNTER"}`)}<section class="battle-stage" style="--battle-bg:url('${ASSET+AREAS[game.area].image}')"><div class="battle-stage-inner"><section class="battle-intent-panel"><span class="battle-round-label">ROUND ${String(b.turn).padStart(2,"0")} · ${b.isBoss?"BOSS BATTLE":"ENCOUNTER"}</span><h1>${esc(battleMessage)}</h1></section><section class="battle-field"><div class="battle-enemy-layout"><div class="battle-enemy-display"><div class="enemy-hp battle-enemy-hp"><div><span>敵 HP</span><b>${e.currentHp} / ${config.enemy[e.id].hp}</b></div><i><em style="width:${clamp(e.currentHp/config.enemy[e.id].hp*100,0,100)}%"></em></i></div><img class="enemy-portrait ${enemyShake?"enemy-shake":""}" src="${ASSET+e.image}" alt="${esc(e.name)}"></div><div class="enemy-copy battle-enemy-status">${b.isBoss?`<div class="enemy-rank">BOSS</div>`:""}<h2>${esc(e.name)}</h2><div class="enemy-facts"><span>ATK: <b>${e.atk}</b></span><span>弱点: <b>${esc(e.weakness)}</b></span><span>スキル: <b>${skillStatus}</b></span></div></div></div><div class="party-hp battle-party-hp"><span>味方 HP</span><b>${game.hp} <small>/ ${game.maxHp}</small></b><i><em style="width:${clamp(game.hp/game.maxHp*100,0,100)}%"></em></i></div></section><section class="battle-party-grid" aria-label="味方パーティー">${actionRows}</section><p class="action-limit-note battle-action-limit">各キャラクター ${config.actionLimit} 回行動後、全員の行動回数をリセット</p>${actionPicker}${judgePanel}${defensePanel}<div class="battle-tools"><button class="outline-button" data-action="open-correction" ${game.lastJudgment?"":"disabled"}>直前の審査結果を訂正</button></div></div></section>${correctionOpen?correctionPanel():""}${debugOpen?debugPanel():""}</main>`;
   app.querySelector(".battle-shell").dataset.area=String(game.area);
 }
 
-function correctionPanel(){return `<div class="modal-backdrop"><section class="modal-card"><button class="modal-x" data-action="open-correction">×</button><p class="eyebrow">CORRECT INPUT</p><h2>審査結果を訂正</h2><p>直前の判定前に戻して、評価点を反映し直します。</p><label class="field-label">新しい評価点<input id="corrected-score" type="number" min="0" max="10" value="${game.lastJudgment?.score??0}"></label><button class="primary-button compact" data-action="apply-correction">訂正を適用</button></section></div>`;}
+function correctionPanel(){return `<div class="modal-backdrop"><section class="modal-card"><button class="modal-x" data-action="open-correction">×</button><p class="eyebrow">CORRECT INPUT</p><h2>審査結果を訂正</h2><p>直前の判定前に戻して、評価点を反映し直します。</p><span class="score-current">評価点 <b>${correctionScore}</b></span>${scoreButtons(correctionScore,"select-correction-score")}<button class="primary-button compact" data-action="apply-correction">訂正を適用</button></section></div>`;}
 function applyCorrection(){
   const last=game.lastJudgment;if(!last)return;
-  const score=clamp(Number(document.getElementById("corrected-score").value)||0,0,10),snapshot=clone(last.snapshot);
+  const score=clamp(Number(correctionScore)||0,0,10),snapshot=clone(last.snapshot);
   Object.keys(game).forEach(key=>delete game[key]);Object.assign(game,snapshot);
   game.battle.actor=last.actor;game.battle.action=last.action;game.battle.phase="judge";game.lastJudgment=null;correctionOpen=false;
   game.lastJudgment={snapshot:clone(game),actor:last.actor,action:last.action,score,createdAt:Date.now()};
@@ -552,7 +605,7 @@ function downloadResults(format) {
 
 function renderSettings() {
   const setting=(key,label,step="1")=>`<label>${label}<input type="number" data-setting="${key}" step="${step}" value="${config[key]}"></label>`;
-  app.innerHTML=`<main class="app-shell">${topBar("テスト用設定","BALANCE · PLAYTEST PARAMETERS")}<section class="page-intro"><p class="eyebrow">CONFIGURATION</p><h1>ゲームバランスを調整する</h1><p>変更はブラウザーに保存され、新しい冒険から適用されます。敵ごとのHP・ATKも個別に編集できます。</p></section><section class="settings-grid"><article class="settings-card"><div class="section-label"><span>CORE PARAMETERS</span><small>戦闘 / 報酬 / 試練</small></div><div class="settings-fields">${setting("partyMaxHp","パーティー初期HP")}${setting("weaknessMultiplier","弱点倍率","0.1")}${setting("supportMin","支援倍率（評価1）","0.05")}${setting("supportMax","支援倍率（評価10）","0.05")}${setting("actionLimit","各プレイヤー行動上限")}${setting("heroSkillMultiplier","勇者スキル倍率","0.1")}${setting("archerHitDamage","弓使いスキル基礎ダメージ","0.1")}${setting("archerCritBonus","弓使いスキル会心率（%）","1")}${setting("mageBuffTurns","魔法使いバフ持続ターン")}${setting("sageHealMultiplier","賢者スキル回復倍率","0.1")}${setting("gearEffectMultiplier","武器・お守り効果倍率","0.1")}${setting("trialReward","試練報酬コイン")}${setting("healAmount","回復マス回復量")}${setting("chestCoinMin","宝箱コイン下限")}${setting("chestCoinMax","宝箱コイン上限")}${setting("battleCoinMultiplier","戦闘報酬コイン倍率","0.1")}${setting("shopPriceMultiplier","ショップ価格倍率","0.1")}${setting("eventCoinChance","イベント：コイン確率","0.05")}${setting("eventHealChance","イベント：回復確率","0.05")}${setting("eventRiskChance","イベント：リスク確率","0.05")}</div></article><article class="settings-card"><div class="section-label"><span>ENEMY PARAMETERS</span><small>Excel設定値を初期値として使用</small></div><div class="enemy-setting-list">${BASE_ENEMIES.map(e=>`<div class="enemy-setting"><b>${e.name}</b><label>HP<input type="number" data-enemy-hp="${e.id}" value="${config.enemy[e.id].hp}"></label><label>ATK<input type="number" data-enemy-atk="${e.id}" value="${config.enemy[e.id].atk}"></label></div>`).join("")}</div><div class="settings-hint">武器・お守り効果倍率、弱点倍率、支援効果、職業スキル、行動上限、試練報酬も調整できます。</div></article></section><div class="page-actions"><button class="primary-button compact" data-action="save-settings">設定を保存</button><button class="outline-button" data-action="map">冒険へ戻る</button></div></main>`;
+  app.innerHTML=`<main class="app-shell">${topBar("テスト用設定","BALANCE · PLAYTEST PARAMETERS")}<section class="page-intro"><p class="eyebrow">CONFIGURATION</p><h1>ゲームバランスを調整する</h1><p>変更はブラウザーに保存され、新しい冒険から適用されます。敵ごとのHP・ATKも個別に編集できます。</p></section><section class="settings-grid"><article class="settings-card"><div class="section-label"><span>CORE PARAMETERS</span><small>戦闘 / 報酬 / 試練</small></div><div class="settings-fields">${setting("partyMaxHp","パーティー初期HP")}${setting("weaknessMultiplier","弱点倍率","0.1")}${setting("supportMin","支援倍率（評価1）","0.05")}${setting("supportMax","支援倍率（評価10）","0.05")}${setting("actionLimit","各プレイヤー行動上限")}${setting("mageBuffTurns","魔法使いバフ持続ターン")}${setting("sageHealMultiplier","賢者スキル回復倍率","0.1")}${setting("gearEffectMultiplier","武器・お守り効果倍率","0.1")}${setting("trialReward","試練報酬コイン")}${setting("healAmount","回復マス回復量")}${setting("chestCoinMin","宝箱コイン下限")}${setting("chestCoinMax","宝箱コイン上限")}${setting("battleCoinMultiplier","戦闘報酬コイン倍率","0.1")}${setting("shopPriceMultiplier","ショップ価格倍率","0.1")}${setting("eventCoinChance","イベント：コイン確率","0.05")}${setting("eventHealChance","イベント：回復確率","0.05")}${setting("eventRiskChance","イベント：リスク確率","0.05")}</div></article><article class="settings-card"><div class="section-label"><span>ENEMY PARAMETERS</span><small>Excel設定値を初期値として使用</small></div><div class="enemy-setting-list">${BASE_ENEMIES.map(e=>`<div class="enemy-setting"><b>${e.name}</b><label>HP<input type="number" data-enemy-hp="${e.id}" value="${config.enemy[e.id].hp}"></label><label>ATK<input type="number" data-enemy-atk="${e.id}" value="${config.enemy[e.id].atk}"></label></div>`).join("")}</div><div class="settings-hint">武器・お守り効果倍率、弱点倍率、支援効果、職業スキル、行動上限、試練報酬も調整できます。</div></article></section><div class="page-actions"><button class="primary-button compact" data-action="save-settings">設定を保存</button><button class="outline-button" data-action="map">冒険へ戻る</button></div></main>`;
 }
 function saveSettingsFromForm() {
   document.querySelectorAll("[data-setting]").forEach(input=>{const key=input.dataset.setting,value=Number(input.value);if(Number.isFinite(value))config[key]=value;});
