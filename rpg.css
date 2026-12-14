@@ -587,6 +587,7 @@ td { color: #b2bbaa; }
 .trial-result-buttons .outline-button { color: #fff; }
 .defense-result-buttons .outline-button { color: #fff; }
 .defense-panel .challenge-card { margin-bottom: 12px; }
+.defense-panel .challenge-card b,.defense-panel .challenge-card small { color: #fff; font-size: clamp(14px, 1.7vw, 18px); font-weight: 700; line-height: 1.45; }
 @media (max-width: 420px) {
   .defense-result-buttons,.trial-result-buttons { grid-template-columns: 1fr; }
 }
