@@ -198,16 +198,6 @@ button:disabled { opacity: .43; cursor: not-allowed !important; }
 .challenge-card small { color: #9da795; font-size: 9px; }
 .danger-tag { padding: 4px 8px; border: 1px solid #a55e4d; border-radius: 4px; color: #ffb29c; font: 10px "Consolas", monospace; }
 .battle-side { display: grid; gap: 10px; }
-.status-list { display: grid; gap: 7px; }
-.status-list>div { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid #374437; font-size: 9px; }
-.status-list b { color: #e3d19e; white-space: nowrap; }
-.status-list span { color: #a4af9e; text-align: right; }
-.battle-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.battle-counts>div { display: flex; align-items: center; gap: 7px; color: #899586; font-size: 8px; }
-.battle-counts img { width: 70px; height: 23px; object-fit: contain; }
-.battle-log { min-height: 150px; }
-.battle-log p { margin: 6px 0; color: #84917f; font-size: 9px; }
-.battle-log p.latest { color: #f1d783; font-weight: 700; }
 
 .equipment-layout { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(280px,.8fr); gap: 13px; margin-bottom: 17px; }
 .equipment-party { display: grid; gap: 10px; }
@@ -488,6 +478,7 @@ td { color: #b2bbaa; }
 }
 .battle-player-card:hover:not(:disabled) { transform: translateY(-2px); }
 .battle-player-card.selected { border-color: #f4d276; box-shadow: 0 0 0 3px rgb(236 192 88 / 35%); }
+.battle-player-card.defending { border-color: #e48c75; box-shadow: 0 0 0 3px rgb(228 140 117 / 28%); }
 .battle-player-card.spent { opacity: .58; }
 .battle-player-role { overflow: hidden; color: white; font-size: clamp(14px, 1.6vw, 22px); font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 .battle-player-name { grid-column: 1 / -1; color: white; font: clamp(15px, 1.9vw, 26px) "Consolas", "Yu Gothic", monospace; text-align: center; }
@@ -499,31 +490,35 @@ td { color: #b2bbaa; }
 .battle-state-icon,.battle-effect-icon { display: grid; width: 30px; height: 30px; place-items: center; border: 2px solid #e8e4d3; border-radius: 7px; color: white; font-size: 17px; line-height: 1; }
 .battle-state-icon.attack-icon { background: #326445; }
 .battle-state-icon.defense-icon { background: #34624b; }
-.battle-state-icon.skill-icon { background: #a77b27; }
 .battle-effect-icon { width: 24px; height: 24px; border-color: #e5c15f; background: #72551f; color: #ffe08c; font-weight: 900; }
 .battle-effect-icon.debuff { border-color: #bb8b8b; background: #6a3030; color: #ffb4aa; }
-.battle-player-streak { display: flex; min-width: 24px; align-items: center; justify-content: flex-end; gap: 3px; align-self: end; color: #ffe08c; font: 700 12px "Consolas", monospace; }
-.battle-player-streak img { width: 34px; height: 20px; object-fit: contain; }
 .battle-action-limit { margin: 5px 0 8px; color: white; font-size: 10px; text-shadow: 0 1px 3px #000; }
 .battle-command-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 2.5vw, 36px); margin-top: 10px; }
 .battle-command-grid .action-choice { min-height: 88px; grid-template-columns: 1fr; grid-template-rows: auto auto; justify-items: center; gap: 0; padding: 8px; border: 5px solid #f1eee5; border-radius: 19px; background: #030403; color: #fff; text-align: center; }
+.battle-command-grid .skill-choice { grid-template-rows: auto auto auto auto; }
 .battle-command-grid .action-choice:hover:not(:disabled) { border-color: #f4d276; background: #151812; }
 .battle-command-grid .action-choice>span { font-size: 20px; }
 .battle-command-grid .action-choice>b { color: white; font-size: clamp(17px, 2vw, 24px); }
 .battle-command-grid .action-choice:disabled { border-color: #e1dfd7; background: rgb(70 70 67 / 82%); color: #ddd; opacity: .83; }
 .battle-command-grid .action-choice:disabled>b { color: #eee; }
-.battle-support-info { display: grid; grid-template-columns: 1fr 1.2fr auto; align-items: start; gap: 10px; margin-top: 12px; }
-.battle-support-info .side-card { padding: 11px; border: 2px solid #f1eee5; border-radius: 12px; background: #030403e8; }
-.battle-support-info .section-label { margin-bottom: 5px; color: #eee; }
-.battle-support-info .status-list { gap: 3px; }
-.battle-support-info .status-list>div { padding-bottom: 2px; border-color: #504e43; }
-.battle-support-info .status-list b,.battle-support-info .status-list span { color: #eee; }
-.battle-support-info .battle-counts { margin-top: 5px; }
-.battle-support-info .battle-counts>div { color: #eee; }
-.battle-support-info .battle-log { min-height: 0; }
-.battle-support-info .battle-log p { margin: 3px 0; color: #ccc; }
-.battle-support-info .battle-log p.latest { color: #ffe08c; }
-.battle-support-info>.full { min-height: 42px; border-color: #f1eee5; background: #030403e8; color: white; }
+.skill-charge-diamonds { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.skill-charge-diamonds i { display: block; width: 22px; height: 20px; background-image: url("assets/rpg/連続.png"); background-repeat: no-repeat; background-size: 200% 100%; }
+.skill-charge-diamonds i.empty { background-position: right center; }
+.skill-charge-diamonds i.charged { background-position: left center; }
+.skill-charge-label { color: #e7d59e; font-size: 10px; line-height: 1.1; }
+.battle-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
+.battle-tools .outline-button { min-height: 38px; border-color: #f1eee5; background: #030403e8; color: white; }
+.defense-result-buttons,.trial-result-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.defense-result-buttons .primary-button,.defense-result-buttons .outline-button,.trial-result-buttons .primary-button,.trial-result-buttons .outline-button { justify-content: center; width: 100%; min-height: 48px; margin: 0; }
+.defense-panel .field-label select { width: 100%; }
+.enemy-portrait.enemy-shake { animation: enemy-hit-shake .42s ease-in-out; }
+@keyframes enemy-hit-shake {
+  0%,100% { transform: translateX(0) rotate(0); }
+  18% { transform: translateX(-8px) rotate(-2deg); }
+  38% { transform: translateX(7px) rotate(2deg); }
+  58% { transform: translateX(-5px) rotate(-1deg); }
+  78% { transform: translateX(4px) rotate(1deg); }
+}
 .battle-stage .judge-panel { border: 3px solid #f1eee5; background: #030403ed; }
 .battle-stage .judge-panel>p,.battle-stage .field-label { color: #eee; }
 .battle-stage .field-label input,.battle-stage .field-label select { border-color: #aaa; background: #111; }
@@ -532,8 +527,6 @@ td { color: #b2bbaa; }
   .battle-enemy-layout { grid-template-columns: minmax(0, 1.15fr) minmax(210px, .85fr); gap: 14px; }
   .battle-party-grid { gap: 7px; }
   .battle-player-card { padding: 8px; border-width: 4px; }
-  .battle-support-info { grid-template-columns: 1fr 1fr; }
-  .battle-support-info>.full { grid-column: 1 / -1; }
 }
 @media (max-width: 620px) {
   .battle-shell { width: calc(100% - 14px); padding-top: 7px; }
@@ -567,13 +560,22 @@ td { color: #b2bbaa; }
   .battle-player-icons { gap: 3px; }
   .battle-state-icon { width: 24px; height: 24px; border-radius: 5px; font-size: 14px; }
   .battle-effect-icon { width: 20px; height: 20px; }
-  .battle-player-streak img { width: 25px; height: 16px; }
-  .battle-player-streak { font-size: 10px; }
   .battle-command-grid { gap: 5px; margin-top: 5px; }
-  .battle-command-grid .action-choice { min-height: 68px; padding: 5px; border-width: 3px; border-radius: 12px; }
+  .battle-command-grid .action-choice { min-height: 82px; padding: 5px; border-width: 3px; border-radius: 12px; }
   .battle-command-grid .action-choice>span { font-size: 17px; }
   .battle-command-grid .action-choice>b { font-size: 15px; }
-  .battle-support-info { grid-template-columns: 1fr; gap: 6px; }
-  .battle-support-info>.full { grid-column: 1; }
-  .battle-support-info .battle-counts img { width: 55px; }
+  .skill-charge-diamonds i { width: 18px; height: 17px; }
+  .skill-charge-label { font-size: 9px; }
+  .defense-result-buttons,.trial-result-buttons { gap: 6px; }
+}
+.event-item-reward,.shop-purchase-notice { display: grid; gap: 5px; margin: 14px 0; padding: 12px 14px; border: 1px solid #9a8144; border-radius: 8px; background: #171d17; }
+.event-item-reward b,.shop-purchase-notice b { color: var(--gold-light); font-size: 15px; }
+.event-item-reward span,.shop-purchase-notice span { color: #e2e4d8; font-size: 12px; line-height: 1.6; }
+.shop-purchase-notice { margin: 14px 0 20px; }
+.trial-result-buttons { margin: 14px 0 6px; }
+.trial-result-buttons .outline-button { color: #fff; }
+.defense-result-buttons .outline-button { color: #fff; }
+.defense-panel .challenge-card { margin-bottom: 12px; }
+@media (max-width: 420px) {
+  .defense-result-buttons,.trial-result-buttons { grid-template-columns: 1fr; }
 }
