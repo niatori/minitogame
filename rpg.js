@@ -281,7 +281,7 @@ function startBattle(enemyId,isBoss) {
   game.battleCount++;
   const b={enemy,isBoss,startedAt:Date.now(),phase:"message",turn:1,actor:0,action:null,defender:1,defenderCandidates:[],challenge:null,message:`${enemy.name}が現れた！`,enemyShake:false,logs:[`${enemy.name}が現れた！`],stats:{turns:0,damage:0,taken:0,attacks:0,attackSuccess:0,defenses:0,defenseSuccess:0,supports:0,skills:0,skillRecoveries:0,enemySkills:0},enemyAttackBonus:0,enemyAttackFixed:0,partyAttackDebuff:0,weaknessDisabled:0,defenseBonus:0,damageReduction:0,noSupport:false,silenced:false,forcedTool:null,usedCharmGuard:false,firstSuccessfulAttack:false,turnActor:null,enemySkillCountdown:2,pendingSkill:enemy.skills[Math.floor(Math.random()*enemy.skills.length)],preActionTime:performance.now(),judgmentScore:8};
   game.battle=b;
-  game.party.forEach(p=>{p.openedSkill=false;p.firstWeaponAttack=false;p.retryUsed=false;p.counterReady=false;});
+  game.party.forEach(p=>{p.actions=0;p.openedSkill=false;p.firstWeaponAttack=false;p.retryUsed=false;p.counterReady=false;});
   prepareDefenseChallenge(b);
   screen="battle";render();
   showBattleMessage(b,b.message,()=>enterPlayerPhase(b));
@@ -558,7 +558,7 @@ function renderBattle() {
     const selectable=(b.phase==="player"&&p.actions<config.actionLimit)||(b.phase==="defense"&&b.defenderCandidates.includes(i));
     return `<button class="battle-player-card ${i===b.actor?"selected":""} ${i===b.defender&&b.phase==="defense"?"defending":""} ${p.actions>=config.actionLimit?"spent":""}" data-action="select-player" data-player="${i}" aria-label="${esc(p.role)} ${esc(p.name)}" ${selectable?"":"disabled"}><span class="battle-player-role">${esc(p.role)}</span><span class="action-pips" aria-label="行動回数">${Array.from({length:config.actionLimit},(_,actionIndex)=>`<i class="${actionIndex>=p.actions?"ready":"used"}"></i>`).join("")}</span><span class="battle-player-name">${esc(p.name)}</span><span class="battle-player-icons"><span class="battle-state-icon attack-icon" title="攻撃">⚔</span><span class="battle-state-icon defense-icon" title="防御">⬟</span>${game.skillReady&&!b.silenced?`<span class="battle-state-icon skill-icon" title="スキル使用可能">✦</span>`:""}</span></button>`;
   }).join("");
-  const skillStatus=b.enemySkillCountdown===0?"不穏な気配がする…":`残り${b.enemySkillCountdown}`;
+  const skillStatus=`残り${b.enemySkillCountdown}`;
   const battleMessage=b.message||`${e.name}が現れた！`;
   const actionPicker=b.phase==="player"?`<div class="battle-command-grid"><button class="action-choice" data-action="select-action" data-kind="attack"><b>攻撃</b></button><button class="action-choice" data-action="select-action" data-kind="support" ${b.noSupport?"disabled":""}><b>支援</b></button><button class="action-choice skill-choice" data-action="select-action" data-kind="skill" ${!game.skillReady||b.silenced?"disabled":""}><b>スキル</b><span class="skill-charge-diamonds" aria-label="攻撃連続成功 ${game.teamAttackStreak}/${skillChargeRequired()}"><i class="${chargedDiamonds>0?"charged":"empty"}"></i><i class="${chargedDiamonds>1?"charged":"empty"}"></i><i class="${chargedDiamonds>2?"charged":"empty"}"></i></span><small class="skill-charge-label">${game.skillReady?"使用可能":`${game.teamAttackStreak}/${skillChargeRequired()} 成功`}</small></button></div>`:"";
   const judgeLabel=b.action==="support"?"支援の評価結果":`${actor.role}の${b.action==="attack"?"攻撃":"スキル"}結果`;
